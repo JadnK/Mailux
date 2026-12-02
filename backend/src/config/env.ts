@@ -33,6 +33,9 @@ export const env = {
   corsOrigin: nodeEnv === "production" ? requireEnv("CORS_ORIGIN") : optionalEnv("CORS_ORIGIN", "*"),
   mailDomain: optionalEnv("MAIL_DOMAIN", "localhost"),
 
+  /** Postfix virtual alias map; addresses mapped to a user become extra sender addresses. */
+  virtualMapPath: optionalEnv("MAILUX_VIRTUAL_MAP", "/etc/postfix/virtual"),
+
   smtp: {
     host: requireEnv("MAIL_HOST"),
     port: Number(optionalEnv("MAIL_PORT", "587")),

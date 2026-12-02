@@ -12,7 +12,9 @@ import {
   listFolders,
   createFolder,
   moveMail,
+  SenderNotAllowedError,
 } from "../services/mailService.js";
+import { getSenderAddresses } from "../services/senderService.js";
 import { MailAttachmentInput, MailData } from "../types/mail.js";
 
 function credentials(req: AuthRequest): { username: string; password: string } {
@@ -35,7 +37,7 @@ export const uploadAttachments = upload.array("attachments", 10);
 export const sendEmail = async (req: AuthRequest, res: Response) => {
   try {
     const { username, password } = credentials(req);
-    const { to, cc, bcc, subject, text, html } = req.body as Record<string, string | undefined>;
+    const { to, cc, bcc, subject, text, html, from } = req.body as Record<string, string | undefined>;
 
     if (!to || !subject) {
       return res.status(400).json({ message: "to and subject are required" });
@@ -52,6 +54,7 @@ export const sendEmail = async (req: AuthRequest, res: Response) => {
       to,
       cc: cc?.trim() || undefined,
       bcc: bcc?.trim() || undefined,
+      from: from?.trim() || undefined,
       subject,
       text,
       html,
@@ -61,8 +64,21 @@ export const sendEmail = async (req: AuthRequest, res: Response) => {
     const info = await sendMail(mailData, username, password);
     res.status(200).json({ message: "Mail sent", id: info.messageId });
   } catch (err) {
+    if (err instanceof SenderNotAllowedError) {
+      return res.status(403).json({ message: "Diese Absenderadresse gehört nicht zu deinem Konto" });
+    }
     console.error("sendEmail error:", err);
     res.status(500).json({ message: "Failed to send mail" });
+  }
+};
+
+export const getSenders = async (req: AuthRequest, res: Response) => {
+  try {
+    const { username } = credentials(req);
+    res.json({ addresses: getSenderAddresses(username) });
+  } catch (err) {
+    console.error("getSenders error:", err);
+    res.status(500).json({ message: "Failed to load sender addresses" });
   }
 };
 

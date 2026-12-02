@@ -3,8 +3,8 @@ import imaps, { Connection } from "imap-simple";
 import { simpleParser } from "mailparser";
 import { getImapConfig } from "../config/imap.js";
 import { MailData } from "../types/mail.js";
-import { env } from "../../config/env.js";
 import { getUserSettings } from "../../settings-service/services/settingsService.js";
+import { defaultAddressFor, isAllowedSender } from "./senderService.js";
 import { createRequire } from "module";
 
 const require = createRequire(import.meta.url);
@@ -38,21 +38,30 @@ export type MailboxResult = {
   folderExists: boolean;
 };
 
+export class SenderNotAllowedError extends Error {}
+
 export const sendMail = async (mailData: MailData, username: string, password: string) => {
   const transporter = getMailTransporter(username, password);
   const userSettings = getUserSettings(username);
 
-  const defaultEmail = `${username}@${env.mailDomain}`;
-  const displayName = userSettings.name || username;
-  const formattedFrom = `"${displayName}" <${defaultEmail}>`;
+  // The client may only pick an address that belongs to this account
+  // (its own <user>@MAIL_DOMAIN or a Postfix virtual alias pointing at it).
+  const requested = mailData.from?.trim().toLowerCase();
+  if (requested && !isAllowedSender(username, requested)) {
+    throw new SenderNotAllowedError(`Not allowed to send as ${requested}`);
+  }
+
+  const fromAddress = requested || defaultAddressFor(username);
+  const displayName = (userSettings.name || username).replace(/"/g, "");
+  const formattedFrom = `"${displayName}" <${fromAddress}>`;
 
   const finalMailData: MailData = {
     ...mailData,
-    from: mailData.from?.trim() ? mailData.from : formattedFrom,
+    from: formattedFrom,
     replyTo: mailData.replyTo || formattedFrom,
     envelope: {
       ...(mailData.envelope || {}),
-      from: mailData.envelope?.from?.trim() ? mailData.envelope.from : formattedFrom,
+      from: fromAddress,
       to: mailData.envelope?.to || mailData.to,
     },
   };

@@ -11,11 +11,13 @@ import {
   getFolders,
   createMailFolder,
   moveEmail,
+  getSenders,
 } from "../controllers/mailController.js";
 
 const router = Router();
 
 router.post("/send", uploadAttachments, sendEmail);
+router.get("/senders", getSenders);
 router.get("/box/:mailbox", getMailboxMails);
 router.get("/attachment/:mailbox/:uid/:index", downloadAttachment);
 router.delete("/delete", deleteEmail);

@@ -94,6 +94,7 @@ export async function getMailbox(session: Session, mailbox: string): Promise<Mai
 
 export async function sendMail(session: Session, payload: ComposePayload): Promise<void> {
   const form = new FormData();
+  if (payload.from) form.set("from", payload.from);
   form.set("to", payload.to);
   if (payload.cc) form.set("cc", payload.cc);
   if (payload.bcc) form.set("bcc", payload.bcc);
@@ -114,6 +115,12 @@ export async function sendMail(session: Session, payload: ComposePayload): Promi
   });
 
   await handleResponse<void>(response, session.token);
+}
+
+/** Addresses this account may send as: its own first, then Postfix virtual aliases. */
+export async function getSenders(session: Session): Promise<string[]> {
+  const result = await requestJson<{ addresses: string[] }>("/mail/senders", {}, session.token);
+  return result.addresses;
 }
 
 export async function deleteMail(

@@ -10,6 +10,7 @@ import {
   getMailbox,
   getMySettings,
   getMyTemplates,
+  getSenders,
   listFolders,
   markAsRead,
   markAsUnread,
@@ -196,6 +197,7 @@ function wrapMailHtml(html: string): string {
 }
 
 const EMPTY_COMPOSE: ComposePayload = {
+  from: "",
   to: "",
   cc: "",
   bcc: "",
@@ -204,6 +206,33 @@ const EMPTY_COMPOSE: ComposePayload = {
   html: "",
   attachments: [],
 };
+
+const ADDRESS_IN_HEADER_RE = /[^\s<>,;"']+@[^\s<>,;"']+/g;
+
+/** All bare addresses in a header like `"A" <a@x.de>, b@y.de`, lowercased. */
+function addressesIn(header: string | undefined): string[] {
+  return (header?.match(ADDRESS_IN_HEADER_RE) ?? []).map((address) => address.toLowerCase());
+}
+
+function lastFromKey(username: string): string {
+  return `mailux:last-from:${username}`;
+}
+
+function readLastFrom(username: string): string {
+  try {
+    return localStorage.getItem(lastFromKey(username)) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function writeLastFrom(username: string, address: string) {
+  try {
+    localStorage.setItem(lastFromKey(username), address);
+  } catch {
+    // Storage unavailable (private mode etc.) - just don't remember it.
+  }
+}
 
 /**
  * Renders a received message's HTML in a sandboxed iframe, sized to fit
@@ -328,6 +357,7 @@ export function MailShell({ session, onLogout }: MailShellProps) {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const [templates, setTemplates] = useState<MailTemplate[]>([]);
+  const [senders, setSenders] = useState<string[]>([]);
   const [flaggedOnly, setFlaggedOnly] = useState(false);
   const [customFolders, setCustomFolders] = useState<MailFolder[]>([]);
   const [isCreatingFolder, setIsCreatingFolder] = useState(false);
@@ -380,6 +410,12 @@ export function MailShell({ session, onLogout }: MailShellProps) {
   // by the user's signature, so it's visible and editable right there in
   // the body (not a separate, hidden field) - the cursor is placed above
   // it by RichTextEditor itself.
+  // New mail: the address used last time (if still allowed), else the first one.
+  const defaultFrom = useCallback((): string => {
+    const last = readLastFrom(session.username);
+    return senders.includes(last) ? last : senders[0] ?? "";
+  }, [senders, session.username]);
+
   const draftHtml = useCallback((): string => {
     if (!mySettings?.signature) return "<br><br>";
     return `<br><br>${textToHtml(mySettings.signature)}`;
@@ -431,6 +467,11 @@ export function MailShell({ session, onLogout }: MailShellProps) {
         // until settings can be loaded (e.g. retried by opening Einstellungen).
       });
     if (session.hasMailbox) {
+      getSenders(session)
+        .then(setSenders)
+        .catch(() => {
+          // Non-fatal - without the list the server just uses the default address.
+        });
       getMyTemplates(session)
         .then(setTemplates)
         .catch(() => {
@@ -517,7 +558,7 @@ export function MailShell({ session, onLogout }: MailShellProps) {
 
       if (event.key === "c") {
         event.preventDefault();
-        setCompose({ ...EMPTY_COMPOSE, html: draftHtml() });
+        setCompose({ ...EMPTY_COMPOSE, from: defaultFrom(), html: draftHtml() });
         setShowCcBcc(false);
         setReplyOpen(false);
         setComposeOpen(true);
@@ -529,7 +570,7 @@ export function MailShell({ session, onLogout }: MailShellProps) {
 
     window.addEventListener("keydown", handleGlobalKeyDown);
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
-  }, [composeOpen, draftHtml, session.hasMailbox]);
+  }, [composeOpen, defaultFrom, draftHtml, session.hasMailbox]);
 
   async function switchFolder(folder: FolderItem) {
     setActiveView("mail");
@@ -677,6 +718,7 @@ export function MailShell({ session, onLogout }: MailShellProps) {
 
     try {
       await sendMail(session, { ...compose, text, html });
+      if (compose.from && !replyOpen) writeLastFrom(session.username, compose.from);
       setCompose(EMPTY_COMPOSE);
       setShowCcBcc(false);
       setComposeOpen(false);
@@ -695,7 +737,12 @@ export function MailShell({ session, onLogout }: MailShellProps) {
   // visible while you write, instead of being hidden and dumped as a
   // quoted text blob into the textarea.
   function openReply(mail: Mail) {
+    // Reply from whichever of our addresses the mail was sent to, so an
+    // answer to kontakt@other-domain.de doesn't go out as user@MAIL_DOMAIN.
+    const receivedAt = addressesIn(mail.to).find((address) => senders.includes(address));
+
     setCompose({
+      from: receivedAt ?? defaultFrom(),
       to: mail.from,
       cc: "",
       bcc: "",
@@ -768,7 +815,7 @@ export function MailShell({ session, onLogout }: MailShellProps) {
           <button
             className="compose-button"
             onClick={() => {
-              setCompose({ ...EMPTY_COMPOSE, html: draftHtml() });
+              setCompose({ ...EMPTY_COMPOSE, from: defaultFrom(), html: draftHtml() });
               setShowCcBcc(false);
               setReplyOpen(false);
               setComposeOpen(true);
@@ -1160,6 +1207,22 @@ export function MailShell({ session, onLogout }: MailShellProps) {
                         ×
                       </button>
                     </header>
+                    {senders.length > 1 && (
+                      <div className="compose-body compose-from-row">
+                        <select
+                          className="compose-from"
+                          value={compose.from}
+                          onChange={(event) => setCompose((prev) => ({ ...prev, from: event.target.value }))}
+                          aria-label="Absender"
+                        >
+                          {senders.map((address) => (
+                            <option key={address} value={address}>
+                              Von: {address}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
                     <div className="compose-body">
                       <RichTextEditor
                         initialHtml={compose.html}
@@ -1225,6 +1288,20 @@ export function MailShell({ session, onLogout }: MailShellProps) {
             </header>
 
             <div className="compose-body">
+              {senders.length > 1 && (
+                <select
+                  className="compose-from"
+                  value={compose.from}
+                  onChange={(event) => setCompose({ ...compose, from: event.target.value })}
+                  aria-label="Absender"
+                >
+                  {senders.map((address) => (
+                    <option key={address} value={address}>
+                      Von: {address}
+                    </option>
+                  ))}
+                </select>
+              )}
               <input
                 value={compose.to}
                 onChange={(event) => setCompose({ ...compose, to: event.target.value })}

@@ -1066,6 +1066,24 @@ textarea {
   font-size: 13.5px;
   outline: none;
 }
+.compose-body select.compose-from {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13.5px;
+  outline: none;
+  cursor: pointer;
+}
+.compose-body select.compose-from:focus {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 1px var(--gold-line);
+}
+.compose-from-row {
+  padding-bottom: 0;
+}
+
 .compose-body input::placeholder,
 .compose-body textarea::placeholder {
   color: var(--text-3);

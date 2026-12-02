@@ -49,6 +49,8 @@ export type Session = {
 };
 
 export type ComposePayload = {
+  /** Sender address; one of getSenders(). Empty = server default. */
+  from?: string;
   to: string;
   cc?: string;
   bcc?: string;
